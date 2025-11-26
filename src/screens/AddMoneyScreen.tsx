@@ -5,12 +5,14 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Sharing from 'expo-sharing';
 import * as Clipboard from 'expo-clipboard';
+import { useAuth } from '../context/AuthContext';
 
 interface AddMoneyScreenProps {
     onBack: () => void;
 }
 
 export default function AddMoneyScreen({ onBack }: AddMoneyScreenProps) {
+    const { user, updateProfile } = useAuth();
     const [amount, setAmount] = useState('');
     const platformUpiId = "kaammilega@upi";
 
@@ -25,13 +27,32 @@ export default function AddMoneyScreen({ onBack }: AddMoneyScreenProps) {
         Alert.alert('Download', 'QR Code saved to gallery (Simulated)');
     };
 
-    const handlePaymentSubmitted = () => {
+    const handlePaymentSubmitted = async () => {
         if (!amount) {
             Alert.alert('Error', 'Please enter the amount you paid');
             return;
         }
-        Alert.alert('Success', 'Payment request submitted! We will verify and update your wallet shortly.');
-        onBack();
+
+        const numericAmount = parseFloat(amount);
+        if (isNaN(numericAmount) || numericAmount <= 0) {
+            Alert.alert('Error', 'Please enter a valid amount');
+            return;
+        }
+
+        try {
+            const currentBalance = user?.wallet_balance || 0;
+            const newBalance = currentBalance + numericAmount;
+
+            const { error } = await updateProfile({ wallet_balance: newBalance });
+
+            if (error) throw error;
+
+            Alert.alert('Success', `₹${amount} added to your wallet!`);
+            onBack();
+        } catch (error) {
+            console.error('Error adding money:', error);
+            Alert.alert('Error', 'Failed to update wallet balance');
+        }
     };
 
     return (

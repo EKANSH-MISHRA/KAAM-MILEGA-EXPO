@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity, ScrollView, Dimensions, Alert } from 'react-native';
+import React, { useState, useEffect } from 'react';
+import { View, Text, TextInput, TouchableOpacity, ScrollView, Dimensions, Alert, Image } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { supabase } from '../utils/supabase';
 
 interface CustomerDashboardScreenProps {
     userName: string;
@@ -22,14 +23,73 @@ const serviceCategories = [
     { id: '6', name: 'AC Repair', icon: 'snow', color: '#06B6D4', gradient: ['#06B6D4', '#0891B2'] as const },
 ];
 
-const featuredServices = [
-    { id: '1', title: 'Premium Home Cleaning', provider: 'CleanPro Services', rating: 4.8, price: '₹499', image: '🏠' },
-    { id: '2', title: 'Expert Plumbing', provider: 'FixIt Masters', rating: 4.9, price: '₹299', image: '🔧' },
-    { id: '3', title: 'AC Installation', provider: 'CoolTech', rating: 4.7, price: '₹1,999', image: '❄️' },
-];
-
 export default function CustomerDashboardScreen({ userName, onNavigate }: CustomerDashboardScreenProps) {
     const [searchQuery, setSearchQuery] = useState('');
+    const [featuredServices, setFeaturedServices] = useState<any[]>([]);
+    const [nearbyProviders, setNearbyProviders] = useState<any[]>([]);
+
+    useEffect(() => {
+        fetchDashboardData();
+    }, []);
+
+    const fetchDashboardData = async () => {
+        try {
+            // Fetch Featured Services
+            const { data: services, error: servicesError } = await supabase
+                .from('services')
+                .select(`
+                    *,
+                    provider:profiles(name, rating, avatar_url)
+                `)
+                .limit(5);
+
+            if (servicesError) throw servicesError;
+
+            const formattedServices = services?.map(service => ({
+                id: service.id,
+                title: service.title,
+                provider: service.provider?.name || 'Unknown Provider',
+                rating: service.provider?.rating || 0,
+                price: `₹${service.price}`,
+                image: '🔧', // Placeholder, ideally fetch from service images
+                description: service.description
+            })) || [];
+            setFeaturedServices(formattedServices);
+
+            // Fetch Nearby Providers (Online)
+            const { data: providers, error: providersError } = await supabase
+                .from('profiles')
+                .select('*')
+                .eq('role', 'service-provider')
+                .eq('is_online', true)
+                .limit(5);
+
+            if (providersError) throw providersError;
+            setNearbyProviders(providers || []);
+
+        } catch (error) {
+            console.error('Error fetching dashboard data:', error);
+        }
+    };
+
+    const handleBookService = async (service: any) => {
+        Alert.alert(
+            'Book Service',
+            `Book ${service.title}?\n\nProvider: ${service.provider}\nPrice: ${service.price}\nRating: ${service.rating}⭐`,
+            [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                    text: 'Confirm Booking',
+                    onPress: async () => {
+                        // Create booking in DB
+                        // Note: This requires current user ID which we should get from AuthContext
+                        // For now, just navigating to booking flow or showing success
+                        onNavigate('booking-confirmation', { service });
+                    }
+                }
+            ]
+        );
+    };
 
     return (
         <View className="flex-1 bg-[#0A0F1C]">
@@ -183,62 +243,59 @@ export default function CustomerDashboardScreen({ userName, onNavigate }: Custom
                             </TouchableOpacity>
                         </View>
 
-                        {featuredServices.map((service, index) => (
-                            <Animated.View
-                                key={service.id}
-                                entering={FadeInDown.delay(index * 100)}
-                                className="mb-4"
-                            >
-                                <TouchableOpacity
-                                    onPress={() => onNavigate('service-details', { service })}
-                                    className="bg-[#141A2A] rounded-3xl overflow-hidden border border-white/5"
+                        {featuredServices.length === 0 ? (
+                            <Text className="text-gray-500 text-center py-4">No services available yet.</Text>
+                        ) : (
+                            featuredServices.map((service, index) => (
+                                <Animated.View
+                                    key={service.id}
+                                    entering={FadeInDown.delay(index * 100)}
+                                    className="mb-4"
                                 >
-                                    <View className="flex-row p-4">
-                                        <LinearGradient
-                                            colors={['#3B82F6', '#8B5CF6']}
-                                            start={{ x: 0, y: 0 }}
-                                            end={{ x: 1, y: 1 }}
-                                            className="w-20 h-20 rounded-2xl items-center justify-center mr-4"
-                                        >
-                                            <Text className="text-5xl">{service.image}</Text>
-                                        </LinearGradient>
-                                        <View className="flex-1">
-                                            <Text className="text-white font-bold text-lg mb-1">{service.title}</Text>
-                                            <Text className="text-gray-400 text-sm mb-2">{service.provider}</Text>
-                                            <View className="flex-row items-center justify-between">
-                                                <View className="flex-row items-center gap-1">
-                                                    <Ionicons name="star" size={16} color="#F59E0B" />
-                                                    <Text className="text-white font-semibold">{service.rating}</Text>
-                                                    <Text className="text-gray-400 text-xs ml-1">(120 reviews)</Text>
-                                                </View>
-                                                <View className="bg-[#10B981]/10 px-3 py-1 rounded-full">
-                                                    <Text className="text-[#10B981] font-bold">{service.price}</Text>
+                                    <TouchableOpacity
+                                        onPress={() => onNavigate('service-details', { service })}
+                                        className="bg-[#141A2A] rounded-3xl overflow-hidden border border-white/5"
+                                    >
+                                        <View className="flex-row p-4">
+                                            <LinearGradient
+                                                colors={['#3B82F6', '#8B5CF6']}
+                                                start={{ x: 0, y: 0 }}
+                                                end={{ x: 1, y: 1 }}
+                                                className="w-20 h-20 rounded-2xl items-center justify-center mr-4"
+                                            >
+                                                <Text className="text-5xl">{service.image}</Text>
+                                            </LinearGradient>
+                                            <View className="flex-1">
+                                                <Text className="text-white font-bold text-lg mb-1">{service.title}</Text>
+                                                <Text className="text-gray-400 text-sm mb-2">{service.provider}</Text>
+                                                <View className="flex-row items-center justify-between">
+                                                    <View className="flex-row items-center gap-1">
+                                                        <Ionicons name="star" size={16} color="#F59E0B" />
+                                                        <Text className="text-white font-semibold">{service.rating}</Text>
+                                                        <Text className="text-gray-400 text-xs ml-1">(120 reviews)</Text>
+                                                    </View>
+                                                    <View className="bg-[#10B981]/10 px-3 py-1 rounded-full">
+                                                        <Text className="text-[#10B981] font-bold">{service.price}</Text>
+                                                    </View>
                                                 </View>
                                             </View>
                                         </View>
-                                    </View>
-                                    <TouchableOpacity
-                                        onPress={() => Alert.alert(
-                                            'Book Service',
-                                            `Book ${service.title}?\n\nProvider: ${service.provider}\nPrice: ${service.price}\nRating: ${service.rating}⭐`,
-                                            [
-                                                { text: 'Cancel', style: 'cancel' },
-                                                { text: 'Confirm Booking', onPress: () => Alert.alert('Success!', 'Service booked successfully! You will receive confirmation shortly.') }
-                                            ]
-                                        )}
-                                    >
-                                        <LinearGradient
-                                            colors={['#3B82F6', '#2563EB']}
-                                            start={{ x: 0, y: 0 }}
-                                            end={{ x: 1, y: 0 }}
-                                            className="py-3 items-center"
+                                        <TouchableOpacity
+                                            onPress={() => handleBookService(service)}
                                         >
-                                            <Text className="text-white font-bold uppercase tracking-wide">Book Now</Text>
-                                        </LinearGradient>
+                                            <LinearGradient
+                                                colors={['#3B82F6', '#2563EB']}
+                                                start={{ x: 0, y: 0 }}
+                                                end={{ x: 1, y: 0 }}
+                                                className="py-3 items-center"
+                                            >
+                                                <Text className="text-white font-bold uppercase tracking-wide">Book Now</Text>
+                                            </LinearGradient>
+                                        </TouchableOpacity>
                                     </TouchableOpacity>
-                                </TouchableOpacity>
-                            </Animated.View>
-                        ))}
+                                </Animated.View>
+                            ))
+                        )}
                     </View>
 
                     {/* Nearby Providers */}
@@ -250,30 +307,43 @@ export default function CustomerDashboardScreen({ userName, onNavigate }: Custom
                             </TouchableOpacity>
                         </View>
 
-                        <TouchableOpacity
-                            onPress={() => {
-                                Alert.alert(
-                                    'Find Nearby Providers',
-                                    'Opening map to show service providers near you...',
-                                    [
-                                        { text: 'Cancel', style: 'cancel' },
-                                        { text: 'View Map', onPress: () => onNavigate('nearby-providers') }
-                                    ]
-                                );
-                            }}
-                            className="bg-[#141A2A] rounded-3xl p-6 border border-white/5 items-center"
-                        >
-                            <View className="w-20 h-20 rounded-full bg-[#3B82F6]/10 items-center justify-center mb-4">
-                                <Ionicons name="location" size={40} color="#3B82F6" />
+                        {nearbyProviders.length > 0 ? (
+                            <ScrollView horizontal showsHorizontalScrollIndicator={false} className="gap-4">
+                                {nearbyProviders.map((provider, index) => (
+                                    <TouchableOpacity
+                                        key={provider.id}
+                                        onPress={() => onNavigate('provider-details', { provider })}
+                                        className="bg-[#141A2A] rounded-2xl p-4 border border-white/5 w-40 items-center"
+                                    >
+                                        <View className="w-16 h-16 rounded-full bg-gray-700 mb-3 overflow-hidden">
+                                            {provider.avatar_url ? (
+                                                <Image source={{ uri: provider.avatar_url }} className="w-full h-full" />
+                                            ) : (
+                                                <View className="w-full h-full items-center justify-center bg-gray-600">
+                                                    <Ionicons name="person" size={32} color="white" />
+                                                </View>
+                                            )}
+                                        </View>
+                                        <Text className="text-white font-semibold text-center mb-1" numberOfLines={1}>{provider.name}</Text>
+                                        <Text className="text-gray-400 text-xs text-center mb-2" numberOfLines={1}>{provider.serviceCategory || 'Provider'}</Text>
+                                        <View className="flex-row items-center gap-1">
+                                            <Ionicons name="star" size={12} color="#F59E0B" />
+                                            <Text className="text-white text-xs">{provider.rating || 0}</Text>
+                                        </View>
+                                    </TouchableOpacity>
+                                ))}
+                            </ScrollView>
+                        ) : (
+                            <View className="bg-[#141A2A] rounded-3xl p-6 border border-white/5 items-center">
+                                <View className="w-20 h-20 rounded-full bg-[#3B82F6]/10 items-center justify-center mb-4">
+                                    <Ionicons name="location" size={40} color="#3B82F6" />
+                                </View>
+                                <Text className="text-white font-bold text-lg mb-1">No Providers Nearby</Text>
+                                <Text className="text-gray-400 text-center text-sm mb-4">
+                                    We couldn't find any active providers in your area right now.
+                                </Text>
                             </View>
-                            <Text className="text-white font-bold text-lg mb-1">Find Providers Near You</Text>
-                            <Text className="text-gray-400 text-center text-sm mb-4">
-                                Discover 50+ verified service providers within 5km
-                            </Text>
-                            <View className="bg-[#3B82F6] px-6 py-3 rounded-xl">
-                                <Text className="text-white font-bold">Explore Now</Text>
-                            </View>
-                        </TouchableOpacity>
+                        )}
                     </View>
                 </ScrollView>
             </SafeAreaView>

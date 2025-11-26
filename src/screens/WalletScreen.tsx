@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import Animated, { FadeIn } from 'react-native-reanimated';
+import { useAuth } from '../context/AuthContext';
 
 interface WalletScreenProps {
     onBack: () => void;
@@ -35,6 +36,8 @@ const transactions = [
 ];
 
 export default function WalletScreen({ onBack, onNavigate }: WalletScreenProps) {
+    const { user } = useAuth();
+
     const renderTransactionItem = ({ item, index }: { item: typeof transactions[0]; index: number }) => (
         <Animated.View entering={FadeIn.delay(index * 100)}>
             <View className="w-full bg-[#141A2A] rounded-2xl p-4 mb-3 flex-row items-center justify-between">
@@ -79,7 +82,9 @@ export default function WalletScreen({ onBack, onNavigate }: WalletScreenProps) 
                         className="rounded-3xl p-6"
                     >
                         <Text className="text-white/80 mb-1">Total Balance</Text>
-                        <Text className="text-white text-4xl font-bold mb-6">₹1,250.00</Text>
+                        <Text className="text-white text-4xl font-bold mb-6">
+                            ₹{(user?.wallet_balance || 0).toFixed(2)}
+                        </Text>
                         <View className="flex-row gap-4">
                             <TouchableOpacity
                                 onPress={() => onNavigate('add-money')}

@@ -14,7 +14,8 @@ export default function PostJobScreen({ onBack, onSubmit, initialData }: PostJob
     title: '',
     company: '',
     location: '',
-    salary: '',
+    salaryMin: '',
+    salaryMax: '',
     type: 'Full-time',
     description: '',
     requirements: '',
@@ -26,7 +27,8 @@ export default function PostJobScreen({ onBack, onSubmit, initialData }: PostJob
         title: initialData.title || '',
         company: initialData.company || '',
         location: initialData.location || '',
-        salary: initialData.salary || '',
+        salaryMin: initialData.salaryMin?.toString() || '',
+        salaryMax: initialData.salaryMax?.toString() || '',
         type: initialData.type || 'Full-time',
         description: initialData.description || '',
         requirements: initialData.requirements || '',
@@ -92,15 +94,29 @@ export default function PostJobScreen({ onBack, onSubmit, initialData }: PostJob
             />
           </View>
 
-          <View className="bg-[#141A2A] rounded-2xl p-4">
-            <Text className="text-white mb-2 font-semibold">Salary Range *</Text>
-            <TextInput
-              value={formData.salary}
-              onChangeText={(text) => setFormData({ ...formData, salary: text })}
-              placeholder="e.g., ₹8-12 LPA"
-              placeholderTextColor="#6B7280"
-              className="bg-[#0A0F1C] text-white px-4 py-3 rounded-xl"
-            />
+          <View className="flex-row gap-4">
+            <View className="flex-1 bg-[#141A2A] rounded-2xl p-4">
+              <Text className="text-white mb-2 font-semibold">Min Salary (LPA) *</Text>
+              <TextInput
+                value={formData.salaryMin}
+                onChangeText={(text) => setFormData({ ...formData, salaryMin: text })}
+                placeholder="e.g., 8"
+                placeholderTextColor="#6B7280"
+                keyboardType="numeric"
+                className="bg-[#0A0F1C] text-white px-4 py-3 rounded-xl"
+              />
+            </View>
+            <View className="flex-1 bg-[#141A2A] rounded-2xl p-4">
+              <Text className="text-white mb-2 font-semibold">Max Salary (LPA) *</Text>
+              <TextInput
+                value={formData.salaryMax}
+                onChangeText={(text) => setFormData({ ...formData, salaryMax: text })}
+                placeholder="e.g., 12"
+                placeholderTextColor="#6B7280"
+                keyboardType="numeric"
+                className="bg-[#0A0F1C] text-white px-4 py-3 rounded-xl"
+              />
+            </View>
           </View>
 
           <View className="bg-[#141A2A] rounded-2xl p-4">

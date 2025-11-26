@@ -7,7 +7,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 
 interface PANVerificationScreenProps {
   userName: string;
-  onSubmit: () => void;
+  onSubmit: (data: { panNumber: string; panImage: string }) => void;
   onBack: () => void;
 }
 
@@ -51,7 +51,7 @@ export default function PANVerificationScreen({
 
   const handleSubmit = () => {
     if (isValidPan && panImage) {
-      onSubmit();
+      onSubmit({ panNumber, panImage });
     }
   };
 
@@ -179,9 +179,8 @@ export default function PANVerificationScreen({
           <TouchableOpacity
             onPress={handleSubmit}
             disabled={!isValidPan || !panImage}
-            className={`w-full py-4 rounded-xl font-semibold items-center justify-center ${
-              isValidPan && panImage ? 'bg-[#007BFF]' : 'bg-gray-600'
-            }`}
+            className={`w-full py-4 rounded-xl font-semibold items-center justify-center ${isValidPan && panImage ? 'bg-[#007BFF]' : 'bg-gray-600'
+              }`}
           >
             <Text className={isValidPan && panImage ? 'text-white' : 'text-gray-400'}>
               Submit for Verification

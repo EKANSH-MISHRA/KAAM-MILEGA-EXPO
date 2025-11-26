@@ -6,20 +6,21 @@ import {
   TouchableOpacity,
   KeyboardAvoidingView,
   Platform,
-  SafeAreaView,
   ScrollView,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import GradientBackground from '../components/GradientBackground';
 
 interface AuthScreenProps {
-  onComplete: (userName: string) => void;
+  onComplete: (data: { name: string; email: string; password: string; mode: 'login' | 'signup' }) => void;
   onAdminLogin?: () => void;
+  initialMode?: 'login' | 'signup';
 }
 
-export default function AuthScreen({ onComplete, onAdminLogin }: AuthScreenProps) {
-  const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
+export default function AuthScreen({ onComplete, onAdminLogin, initialMode = 'login' }: AuthScreenProps) {
+  const [authMode, setAuthMode] = useState<'login' | 'signup'>(initialMode);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -36,12 +37,12 @@ export default function AuthScreen({ onComplete, onAdminLogin }: AuthScreenProps
   const handleSubmit = () => {
     if (authMode === 'login' && isLoginValid) {
       const userName = name.trim() || email.split('@')[0];
-      onComplete(userName);
+      onComplete({ name: userName, email, password, mode: 'login' });
       return;
     }
 
     if (authMode === 'signup' && isSignupValid) {
-      onComplete(name.trim());
+      onComplete({ name: name.trim(), email, password, mode: 'signup' });
     }
   };
 
@@ -131,9 +132,8 @@ export default function AuthScreen({ onComplete, onAdminLogin }: AuthScreenProps
                   <TouchableOpacity
                     onPress={handleSubmit}
                     disabled={authMode === 'login' ? !isLoginValid : !isSignupValid}
-                    className={`w-full py-4 rounded-2xl flex-row items-center justify-center gap-2 ${
-                      (authMode === 'login' ? isLoginValid : isSignupValid) ? 'bg-[#007BFF]' : 'bg-gray-700'
-                    }`}
+                    className={`w-full py-4 rounded-2xl flex-row items-center justify-center gap-2 ${(authMode === 'login' ? isLoginValid : isSignupValid) ? 'bg-[#007BFF]' : 'bg-gray-700'
+                      }`}
                   >
                     <Text
                       className={

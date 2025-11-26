@@ -10,6 +10,8 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import Animated, { FadeIn, SlideInDown } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
+import { supabase } from '../utils/supabase';
+import { useAuth } from '../context/AuthContext';
 
 interface ServiceProviderDashboardScreenProps {
     userName: string;
@@ -30,8 +32,95 @@ export default function ServiceProviderDashboardScreen({
     onNavigate,
     onLogout,
 }: ServiceProviderDashboardScreenProps) {
-    const [isAvailable, setIsAvailable] = useState(true);
+    const { user, updateProfile } = useAuth();
+    const [isAvailable, setIsAvailable] = useState(user?.is_online || false);
     const [selectedBooking, setSelectedBooking] = useState<any>(null);
+
+    // Sync local state with user profile
+    React.useEffect(() => {
+        if (user) {
+            setIsAvailable(user.is_online || false);
+        }
+    }, [user]);
+
+    // Poll for new bookings
+    React.useEffect(() => {
+        if (!isAvailable || !user) return;
+
+        const fetchPendingBookings = async () => {
+            const { data, error } = await supabase
+                .from('bookings')
+                .select(`
+                    *,
+                    customer:profiles!customer_id(name),
+                    service:services(title, price)
+                `)
+                .eq('provider_id', user.id)
+                .eq('status', 'pending')
+                .order('created_at', { ascending: false })
+                .limit(1)
+                .single();
+
+            if (data) {
+                setSelectedBooking({
+                    id: data.id,
+                    customer: data.customer?.name || 'Unknown Customer',
+                    service: data.service?.title || 'Service',
+                    time: 'Now', // You might want to format created_at
+                    status: data.status,
+                    amount: `₹${data.service?.price || 0}`,
+                    lat: 0, // Need to add location to booking or customer profile
+                    lng: 0,
+                    address: data.address || 'No address provided',
+                    distance: '2.5 km', // Mock distance for now
+                });
+            }
+        };
+
+        const interval = setInterval(fetchPendingBookings, 5000); // Poll every 5s
+        return () => clearInterval(interval);
+    }, [isAvailable, user]);
+
+    const handleToggleAvailability = async () => {
+        const newState = !isAvailable;
+        setIsAvailable(newState); // Optimistic update
+        const { error } = await updateProfile({ is_online: newState });
+        if (error) {
+            setIsAvailable(!newState); // Revert on error
+            console.error('Failed to update availability:', error);
+        }
+    };
+
+    const handleConfirmBooking = async (booking: any) => {
+        try {
+            const { error } = await supabase
+                .from('bookings')
+                .update({ status: 'confirmed' })
+                .eq('id', booking.id);
+
+            if (error) throw error;
+
+            onNavigate?.('provider-navigation', { customer: booking });
+            setSelectedBooking(null);
+        } catch (error) {
+            console.error('Error confirming booking:', error);
+        }
+    };
+
+    const handleIgnoreBooking = async () => {
+        if (!selectedBooking) return;
+        try {
+            const { error } = await supabase
+                .from('bookings')
+                .update({ status: 'rejected' })
+                .eq('id', selectedBooking.id);
+
+            if (error) throw error;
+            setSelectedBooking(null);
+        } catch (error) {
+            console.error('Error rejecting booking:', error);
+        }
+    };
 
     // Simplified Metrics - Focus on Money and Jobs
     const metrics = [
@@ -52,36 +141,6 @@ export default function ServiceProviderDashboardScreen({
             route: 'jobs-history',
         },
     ];
-
-    const handleConfirmBooking = (booking: any) => {
-        onNavigate?.('provider-navigation', { customer: booking });
-        setSelectedBooking(null);
-    };
-
-    const handleIgnoreBooking = () => {
-        setSelectedBooking(null);
-    };
-
-    // Mock incoming job for demonstration
-    React.useEffect(() => {
-        if (isAvailable && !selectedBooking) {
-            const timer = setTimeout(() => {
-                setSelectedBooking({
-                    id: 1,
-                    customer: 'Rahul Kumar',
-                    service: 'Tap Repair',
-                    time: 'Now',
-                    status: 'Pending',
-                    amount: '₹350',
-                    lat: 19.076,
-                    lng: 72.8777,
-                    address: 'Flat 402, Sunshine Apts, Andheri West',
-                    distance: '1.2 km',
-                });
-            }, 5000);
-            return () => clearTimeout(timer);
-        }
-    }, [isAvailable, selectedBooking]);
 
     return (
         <View className="flex-1 bg-[#0A0F1C]">
@@ -140,7 +199,7 @@ export default function ServiceProviderDashboardScreen({
                 <TouchableOpacity
                     onPress={() => {
                         console.log('Toggle pressed');
-                        setIsAvailable(!isAvailable);
+                        handleToggleAvailability();
                     }}
                     activeOpacity={0.8}
                     className="w-full"
