@@ -4,6 +4,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import Toast from 'react-native-toast-message';
 import './global.css';
 import { AuthProvider, useAuth } from './src/context/AuthContext';
+import { supabase } from './src/utils/supabase';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 // Import all screens
@@ -31,6 +32,7 @@ import CompanyDashboardScreen from './src/screens/CompanyDashboardScreen';
 import ServiceDetailsScreen from './src/screens/ServiceDetailsScreen';
 import ServiceProviderDashboardScreen from './src/screens/ServiceProviderDashboardScreen';
 import ServiceProviderProfileScreen from './src/screens/ServiceProviderProfileScreen';
+import AdminDashboardScreen from './src/screens/AdminDashboardScreen';
 
 // ... (existing imports)
 
@@ -112,7 +114,9 @@ type AppState =
   | 'provider-navigation'
   | 'service-provider-profile'
   | 'add-money'
-  | 'scan-and-pay';
+  | 'add-money'
+  | 'scan-and-pay'
+  | 'admin-dashboard';
 
 // ... (interfaces)
 
@@ -141,14 +145,15 @@ interface ProviderSummary {
 }
 
 function AppContent() {
-  const { user, login, logout, loading: authLoading } = useAuth();
+  const { user, session, signIn, signUp, signOut: logout, updateProfile, loading: authLoading } = useAuth();
   const [appState, setAppState] = useState<AppState>('splash');
   const [userName, setUserName] = useState('');
   const [userRole, setUserRole] = useState('');
+  const [selectedRole, setSelectedRole] = useState<string | null>(null);
   const [hasSeenOnboarding, setHasSeenOnboarding] = useState(false);
   const [onboardingChecked, setOnboardingChecked] = useState(false);
   const [selectedJob, setSelectedJob] = useState<Job | null>(null);
-  const [selectedProvider, setSelectedProvider] = useState<any>(null); // Add selectedProvider state
+  const [selectedProvider, setSelectedProvider] = useState<any>(null);
   const [selectedJobSeeker, setSelectedJobSeeker] = useState<JobSeeker | null>(null);
   const [bookingDetails, setBookingDetails] = useState<BookingDetails | null>(null);
   const [navigationStack, setNavigationStack] = useState<AppState[]>([]);
@@ -157,111 +162,7 @@ function AppContent() {
   const [selectedJobForEdit, setSelectedJobForEdit] = useState<any>(null);
   const [navigationParams, setNavigationParams] = useState<any>(null);
 
-  // Handle Hardware Back Button
-  useEffect(() => {
-    const backAction = () => {
-      // If on a root screen, allow default behavior (exit) or show alert
-      if (['dashboard', 'service-provider-dashboard', 'company-dashboard', 'auth', 'onboarding', 'splash', 'role-selection'].includes(appState)) {
-        return false;
-      }
-
-      // If sidebar is open, close it
-      if (isSidebarOpen) {
-        setIsSidebarOpen(false);
-        return true;
-      }
-
-      // Otherwise go back
-      if (navigationStack.length > 0) {
-        goBack();
-        return true;
-      } else {
-        // Fallback if stack is empty but not on root (shouldn't happen often)
-        setAppState('dashboard'); // Default fallback
-        return true;
-      }
-    };
-
-    const backHandler = BackHandler.addEventListener(
-      'hardwareBackPress',
-      backAction
-    );
-
-    return () => backHandler.remove();
-  }, [appState, navigationStack, isSidebarOpen]);
-
-  useEffect(() => {
-    const checkOnboardingStatus = async () => {
-      try {
-        const seen = await AsyncStorage.getItem('hasSeenOnboarding');
-        setHasSeenOnboarding(seen === 'true');
-        setOnboardingChecked(true);
-      } catch (error) {
-        console.error('Error checking onboarding status:', error);
-        setOnboardingChecked(true);
-      }
-    };
-    checkOnboardingStatus();
-  }, []);
-
-  useEffect(() => {
-    if (authLoading || !onboardingChecked || appState !== 'splash') {
-      return;
-    }
-
-    const timer = setTimeout(() => {
-      if (user) {
-        setUserName(user.name || '');
-        setUserRole(user.role || '');
-
-        // Check if user is a company
-        if (user.role === 'company') {
-          setAppState('company-dashboard');
-        } else if (user.role === 'service-provider') {
-          setAppState('service-provider-dashboard');
-        } else if (user.verificationStatus === 'pending' && !user.panVerified) {
-          setAppState('verification-status');
-        } else {
-          setAppState('customer-dashboard');
-        }
-      } else {
-        setAppState(hasSeenOnboarding ? 'auth' : 'onboarding');
-      }
-    }, 2000);
-
-    return () => clearTimeout(timer);
-  }, [authLoading, onboardingChecked, appState, hasSeenOnboarding, user]);
-
-  // Immediate redirect on logout
-  useEffect(() => {
-    if (
-      !authLoading &&
-      !user &&
-      appState !== 'auth' &&
-      appState !== 'onboarding' &&
-      appState !== 'splash' &&
-      appState !== 'role-selection' &&
-      appState !== 'company-login' &&
-      appState !== 'company-details' &&
-      appState !== 'pan-verification' &&
-      appState !== 'verification-status' &&
-      appState !== 'verification-pending' &&
-      appState !== 'service-details'
-    ) {
-      setAppState('auth');
-    }
-  }, [user, authLoading, appState]);
-
-  useEffect(() => {
-    if (authLoading || !user) {
-      return;
-    }
-    setUserName(user.name || '');
-    setUserRole(user.role || '');
-  }, [authLoading, user]);
-
   const navigate = (screen: AppState, data?: any) => {
-    // If we're navigating from sidebar, don't add sidebar to the stack
     if (appState !== 'sidebar') {
       setNavigationStack((prev) => [...prev, appState]);
     }
@@ -283,7 +184,6 @@ function AppContent() {
       setNavigationStack((prev) => prev.slice(0, -1));
       setAppState(previousScreen);
     } else {
-      // Default to customer dashboard for regular users
       setAppState('customer-dashboard');
     }
   };
@@ -291,53 +191,113 @@ function AppContent() {
   const handleOnboardingComplete = async () => {
     await AsyncStorage.setItem('hasSeenOnboarding', 'true');
     setHasSeenOnboarding(true);
-    setAppState('auth');
-  };
-
-  const handleAuthComplete = (name: string) => {
-    setUserName(name);
     setAppState('role-selection');
   };
 
-  const handleRoleSelect = async (role: string) => {
-    setUserRole(role);
-    if (role === 'service-provider') {
-      setAppState('service-details');
-    } else if (role === 'job-seeker') {
-      setAppState('pan-verification');
-    } else if (role === 'company') {
-      setAppState('company-login');
+  useEffect(() => {
+    const checkOnboarding = async () => {
+      try {
+        const value = await AsyncStorage.getItem('hasSeenOnboarding');
+        if (value === 'true') {
+          setHasSeenOnboarding(true);
+        }
+      } catch (error) {
+        console.error('Error checking onboarding status:', error);
+      } finally {
+        setOnboardingChecked(true);
+      }
+    };
+    checkOnboarding();
+  }, []);
+
+  useEffect(() => {
+    if (!onboardingChecked || authLoading) return;
+
+    if (user) {
+      if (user.role === 'company') {
+        setAppState('company-dashboard');
+      } else if (user.role === 'service-provider') {
+        setAppState('service-provider-dashboard');
+      } else if (user.role === 'admin') {
+        setAppState('admin-dashboard');
+      } else {
+        setAppState('customer-dashboard');
+      }
     } else {
-      await login({
-        id: Date.now().toString(),
-        name: userName,
-        role: role,
-        panVerified: false,
-      });
-      setAppState('dashboard');
+      if (hasSeenOnboarding) {
+        setAppState('role-selection');
+      } else {
+        setAppState('onboarding');
+      }
+    }
+  }, [user, authLoading, onboardingChecked, hasSeenOnboarding]);
+
+  const handleRoleSelect = (role: string) => {
+    setSelectedRole(role);
+    setAppState('auth');
+  };
+
+  const handleAuthComplete = async (data: { name: string; email: string; password: string; mode: 'login' | 'signup' }) => {
+    if (data.mode === 'login') {
+      const { error } = await signIn(data.email, data.password);
+      if (error) {
+        Toast.show({
+          type: 'error',
+          text1: 'Login Failed',
+          text2: error.message,
+        });
+      }
+    } else {
+      if (!selectedRole) {
+        Toast.show({
+          type: 'error',
+          text1: 'Error',
+          text2: 'No role selected. Please restart.',
+        });
+        setAppState('role-selection');
+        return;
+      }
+
+      const { error } = await signUp(data.email, data.password, data.name, selectedRole);
+      if (error) {
+        Toast.show({
+          type: 'error',
+          text1: 'Signup Failed',
+          text2: error.message,
+        });
+        return;
+      }
+
+      setUserName(data.name);
+
+      if (selectedRole === 'company') {
+        setAppState('company-details');
+      } else if (selectedRole === 'service-provider') {
+        setAppState('service-details');
+      } else if (selectedRole === 'job-seeker') {
+        setAppState('pan-verification');
+      }
     }
   };
 
-  const handlePANSubmit = async () => {
-    await login({
-      id: Date.now().toString(),
-      name: userName,
-      role: userRole,
-      panVerified: false,
-      verificationStatus: 'pending',
+  const handleAdminLogin = async () => {
+    Toast.show({
+      type: 'info',
+      text1: 'Admin Login',
+      text2: 'Please use the main login form with admin credentials.',
     });
-    setAppState('verification-status');
+  };
+
+  const handleCompanyLoginComplete = () => {
+    setAppState('company-details');
+  };
+
+  const handleBackFromPAN = () => {
+    setAppState('role-selection');
   };
 
   const handleVerificationComplete = async (success: boolean) => {
     if (success) {
-      if (user) {
-        await login({
-          ...user,
-          panVerified: true,
-          verificationStatus: 'approved',
-        });
-      }
       setAppState('dashboard');
     } else {
       setAppState('pan-verification');
@@ -345,32 +305,17 @@ function AppContent() {
   };
 
   const handleAdminApprove = async () => {
-    if (user) {
-      await login({
-        ...user,
-        panVerified: true,
-        verificationStatus: 'approved',
-      });
-      setAppState('dashboard');
-    }
-  };
-
-  const handleBackFromPAN = () => {
-    setAppState('role-selection');
-  };
-
-  const handleAdminLogin = async () => {
-    await login({
-      id: 'admin',
-      name: 'Admin',
-      role: 'admin',
-      panVerified: true,
-    });
     setAppState('dashboard');
   };
 
-  const handleCompanyLoginComplete = () => {
-    setAppState('company-details');
+  const handlePANSubmit = async (panData: { panNumber: string; panImage: string }) => {
+    await updateProfile({
+      verificationStatus: 'pending',
+      panVerified: false,
+      panNumber: panData.panNumber,
+      // panImage: panData.panImage // TODO: Upload image to storage first
+    });
+    setAppState('verification-status');
   };
 
   const handleCompanyDetailsSubmit = async (companyData: {
@@ -382,31 +327,33 @@ function AppContent() {
     website: string;
     description: string;
   }) => {
-    await login({
-      id: user?.id || Date.now().toString(),
-      name: companyData.name,
-      role: 'company',
-      panVerified: true,
+    const { error } = await updateProfile({
+      company_name: companyData.name,
       companyLogo: companyData.logo || undefined,
       industry: companyData.industry,
-      companySize: companyData.size,
+      company_size: companyData.size,
       location: companyData.location,
       website: companyData.website,
       companyDescription: companyData.description,
     });
-    setUserName(companyData.name);
-    setUserRole('company');
+
+    if (error) {
+      console.error('Update Profile Error:', error);
+      Alert.alert('Update Failed', error.message || JSON.stringify(error));
+      return;
+    }
     setAppState('company-dashboard');
   };
 
   const handleServiceDetailsSubmit = async (serviceData: any) => {
-    await login({
-      id: user?.id || Date.now().toString(),
-      name: userName,
-      role: 'service-provider',
-      panVerified: true, // Assuming PAN is verified or not needed for now
+    const { error } = await updateProfile({
       ...serviceData,
     });
+
+    if (error) {
+      Toast.show({ type: 'error', text1: 'Update Failed', text2: error.message });
+      return;
+    }
     setAppState('service-provider-dashboard');
   };
 
@@ -497,14 +444,62 @@ function AppContent() {
     navigate('nearby-providers');
   };
 
-  const handlePostJobSubmit = (jobData: any) => {
-    // Handle job posting or updating
-    Toast.show({
-      type: 'success',
-      text1: 'Success',
-      text2: 'Job saved successfully!',
-    });
-    goBack();
+  const handlePostJobSubmit = async (jobData: any) => {
+    if (!session?.user) {
+      Toast.show({ type: 'error', text1: 'Error', text2: 'You must be logged in to post a job' });
+      return;
+    }
+
+    try {
+      // Check subscription limit
+      if (user?.subscription_tier !== 'premium') {
+        const { count, error: countError } = await supabase
+          .from('jobs')
+          .select('*', { count: 'exact', head: true })
+          .eq('posted_by', session.user.id)
+          .eq('is_active', true);
+
+        if (countError) throw countError;
+
+        if (count && count >= 1) {
+          Alert.alert(
+            'Limit Reached',
+            'Free tier accounts can only post 1 active job. Upgrade to Premium for unlimited posts.',
+            [
+              { text: 'Cancel', style: 'cancel' },
+              { text: 'Upgrade', onPress: () => navigate('settings') } // Navigate to settings/subscription
+            ]
+          );
+          return;
+        }
+      }
+
+      const { error } = await supabase.from('jobs').insert({
+        posted_by: session.user.id,
+        title: jobData.title,
+        company_name: jobData.company,
+        location: jobData.location,
+        salary_min: parseFloat(jobData.salaryMin) || 0,
+        salary_max: parseFloat(jobData.salaryMax) || 0,
+        job_type: jobData.type,
+        description: jobData.description,
+        requirements: jobData.requirements.split(',').map((r: string) => r.trim()).filter((r: string) => r.length > 0),
+        status: 'pending',
+        is_active: true
+      });
+
+      if (error) throw error;
+
+      Toast.show({
+        type: 'success',
+        text1: 'Success',
+        text2: 'Job posted successfully!',
+      });
+      goBack();
+    } catch (error: any) {
+      console.error('Error posting job:', error);
+      Toast.show({ type: 'error', text1: 'Error', text2: error.message });
+    }
   };
 
   const handlePaymentMethodChange = (method: string) => {
@@ -513,9 +508,53 @@ function AppContent() {
     }
   };
 
-  const handleBookingContinue = () => {
-    // Handle booking continuation
-    goBack();
+  const handleBookingContinue = async () => {
+    console.log('handleBookingContinue called');
+    console.log('Session:', !!session?.user);
+    console.log('SelectedProvider:', !!selectedProvider);
+    console.log('BookingDetails:', !!bookingDetails);
+
+    if (!session?.user) {
+      Alert.alert('Error', 'User session missing. Please login again.');
+      return;
+    }
+    if (!selectedProvider) {
+      Alert.alert('Error', 'Provider details missing. Please try again.');
+      return;
+    }
+    if (!bookingDetails) {
+      Alert.alert('Error', 'Booking details missing. Please try again.');
+      return;
+    }
+
+    try {
+      // Combine date and time
+      const bookingDate = new Date(bookingDetails.date);
+      // Note: Time parsing might be needed depending on format, assuming simple string for now or handled by backend
+
+      const { error } = await supabase.from('bookings').insert({
+        service_id: selectedProvider.serviceId || selectedProvider.id, // Fallback if serviceId not explicit
+        customer_id: session.user.id,
+        provider_id: selectedProvider.id,
+        booking_date: bookingDate.toISOString(),
+        status: 'pending',
+        address: bookingDetails.address,
+        payment_method: bookingDetails.paymentMethod,
+        payment_status: 'pending'
+      });
+
+      if (error) throw error;
+
+      Toast.show({
+        type: 'success',
+        text1: 'Booking Confirmed',
+        text2: 'Your booking has been placed successfully!',
+      });
+      goBack();
+    } catch (error: any) {
+      console.error('Error creating booking:', error);
+      Toast.show({ type: 'error', text1: 'Booking Failed', text2: error.message });
+    }
   };
 
   const renderScreen = () => {
@@ -527,17 +566,18 @@ function AppContent() {
       return <OnboardingScreen onComplete={handleOnboardingComplete} />;
     }
 
+    if (appState === 'role-selection') {
+      return <RoleSelectionScreen onRoleSelect={handleRoleSelect} />;
+    }
+
     if (appState === 'auth') {
       return (
         <AuthScreen
           onComplete={handleAuthComplete}
           onAdminLogin={handleAdminLogin}
+          initialMode={selectedRole ? 'signup' : 'login'}
         />
       );
-    }
-
-    if (appState === 'role-selection') {
-      return <RoleSelectionScreen onRoleSelect={handleRoleSelect} />;
     }
 
     if (appState === 'company-login') {
@@ -678,7 +718,7 @@ function AppContent() {
             name: user?.name || '',
             logo: user?.companyLogo,
             industry: user?.industry || '',
-            size: user?.companySize || '',
+            size: user?.company_size || '',
             location: user?.location || '',
             website: user?.website || '',
             description: user?.companyDescription || '',
@@ -778,6 +818,18 @@ function AppContent() {
 
     if (appState === 'settings') {
       return <SettingsScreen onBack={goBack} onNavigate={handleNavigate} />;
+    }
+
+    if (appState === 'admin-dashboard') {
+      return (
+        <AdminDashboardScreen
+          onNavigate={handleNavigate}
+          onLogout={() => {
+            logout();
+            setAppState('auth');
+          }}
+        />
+      );
     }
 
     if (appState === 'help') {

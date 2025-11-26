@@ -3,6 +3,8 @@ import { View, Text, ScrollView, TouchableOpacity, TextInput, Alert } from 'reac
 import { Ionicons } from '@expo/vector-icons';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { JobSeeker } from '../data/mockData';
+import { supabase } from '../utils/supabase';
+import { useAuth } from '../context/AuthContext';
 
 interface ApplicationsScreenProps {
     onBack: () => void;
@@ -11,19 +13,107 @@ interface ApplicationsScreenProps {
 }
 
 export default function ApplicationsScreen({ onBack, onNavigate, onJobSeekerSelect }: ApplicationsScreenProps) {
+    const { user } = useAuth();
     const [searchQuery, setSearchQuery] = useState('');
     const [filter, setFilter] = useState<'all' | 'pending' | 'reviewed' | 'shortlisted' | 'rejected'>('all');
+    const [applications, setApplications] = useState<any[]>([]);
+    const [loading, setLoading] = useState(true);
 
-    const applications = [
-        { id: '1', candidateName: 'Rahul Sharma', position: 'Frontend Developer', appliedDate: '2 days ago', status: 'Pending', experience: '3 years', rating: 4.5 },
-        { id: '2', candidateName: 'Priya Patel', position: 'UI/UX Designer', appliedDate: '1 day ago', status: 'Reviewed', experience: '4 years', rating: 4.8 },
-        { id: '3', candidateName: 'Amit Kumar', position: 'Backend Developer', appliedDate: '3 days ago', status: 'Rejected', experience: '2 years', rating: 4.2 },
-        { id: '4', candidateName: 'Sneha Reddy', position: 'Frontend Developer', appliedDate: '5 days ago', status: 'Shortlisted', experience: '3 years', rating: 4.6 },
-        { id: '5', candidateName: 'Vikram Singh', position: 'DevOps Engineer', appliedDate: '1 week ago', status: 'Pending', experience: '5 years', rating: 4.8 },
-        { id: '6', candidateName: 'Anjali Mehta', position: 'Data Analyst', appliedDate: '1 week ago', status: 'Reviewed', experience: '3 years', rating: 4.5 },
-        { id: '7', candidateName: 'Karan Verma', position: 'Backend Engineer', appliedDate: '1 week ago', status: 'Rejected', experience: '4 years', rating: 4.7 },
-        { id: '8', candidateName: 'Neha Gupta', position: 'Content Writer', appliedDate: '2 weeks ago', status: 'Shortlisted', experience: '2 years', rating: 4.4 },
-    ];
+    React.useEffect(() => {
+        fetchApplications();
+    }, [user]);
+
+    const fetchApplications = async () => {
+        if (!user) return;
+        try {
+            // Fetch applications for jobs posted by this user (company)
+            const { data, error } = await supabase
+                .from('applications')
+                .select(`
+                    *,
+                    applicant:profiles(*),
+                    job:jobs!inner(title, posted_by)
+                `)
+                .eq('job.posted_by', user.id)
+                .order('created_at', { ascending: false });
+
+            if (error) throw error;
+
+            const formattedApps = data.map(app => ({
+                id: app.id,
+                candidateName: app.applicant.name,
+                position: app.job.title,
+                appliedDate: new Date(app.created_at).toLocaleDateString(),
+                status: app.status,
+                experience: app.applicant.experience ? `${app.applicant.experience.length} roles` : 'N/A', // Simplified
+                rating: app.applicant.rating || 0,
+                fullApplicant: app.applicant // Store full profile for view
+            }));
+            setApplications(formattedApps);
+        } catch (error) {
+            console.error('Error fetching applications:', error);
+            Alert.alert('Error', 'Failed to load applications');
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const handleUpdateStatus = (appId: string, currentStatus: string) => {
+        Alert.alert(
+            'Update Application Status',
+            'Choose a new status for this application:',
+            [
+                { text: 'Cancel', style: 'cancel' },
+                { text: 'Shortlist', onPress: () => updateStatus(appId, 'shortlisted') },
+                { text: 'Reject', style: 'destructive', onPress: () => updateStatus(appId, 'rejected') },
+                { text: 'Mark Reviewed', onPress: () => updateStatus(appId, 'reviewed') },
+                { text: 'Hire', onPress: () => updateStatus(appId, 'hired') },
+            ]
+        );
+    };
+
+    const updateStatus = async (appId: string, newStatus: string) => {
+        try {
+            const { error } = await supabase
+                .from('applications')
+                .update({ status: newStatus })
+                .eq('id', appId);
+
+            if (error) throw error;
+
+            // Optimistic update
+            setApplications(prev => prev.map(app =>
+                app.id === appId ? { ...app, status: newStatus } : app
+            ));
+            Alert.alert('Success', `Application marked as ${newStatus}`);
+        } catch (error) {
+            console.error('Error updating status:', error);
+            Alert.alert('Error', 'Failed to update status');
+        }
+    };
+
+    const handleViewProfile = (app: any) => {
+        const profile = app.fullApplicant;
+        // Map application data to JobSeeker format
+        const jobSeeker: JobSeeker = {
+            id: profile.id,
+            name: profile.name,
+            title: profile.title || 'Job Seeker', // Fallback
+            experience: profile.experience ? `${profile.experience.length} roles` : '0 years',
+            skills: profile.skills || [],
+            location: profile.location || 'Unknown',
+            availability: 'Available',
+            rating: profile.rating || 0,
+            bio: profile.bio || '',
+            email: profile.email || '',
+            phone: profile.phone || '',
+            expectedSalary: profile.expected_salary || '',
+            education: profile.education ? JSON.stringify(profile.education) : '', // Simplified
+            certifications: profile.certifications ? profile.certifications.map((c: any) => c.name) : [],
+        };
+        onJobSeekerSelect(jobSeeker);
+        onNavigate('job-seeker-details');
+    };
 
     const filteredApplications = applications.filter(app => {
         const matchesFilter = filter === 'all' || app.status.toLowerCase() === filter;
@@ -34,54 +124,21 @@ export default function ApplicationsScreen({ onBack, onNavigate, onJobSeekerSele
 
     const getStatusColor = (status: string) => {
         switch (status) {
-            case 'Shortlisted': return '#00FFA3';
-            case 'Reviewed': return '#00D9FF';
-            case 'Pending': return '#FFB800';
-            case 'Rejected': return '#FF6B6B';
+            case 'shortlisted': return '#00FFA3';
+            case 'reviewed': return '#00D9FF';
+            case 'pending': return '#FFB800';
+            case 'rejected': return '#FF6B6B';
+            case 'hired': return '#10B981';
             default: return '#6B7280';
         }
     };
 
     const statusCounts = {
         all: applications.length,
-        pending: applications.filter(a => a.status === 'Pending').length,
-        reviewed: applications.filter(a => a.status === 'Reviewed').length,
-        shortlisted: applications.filter(a => a.status === 'Shortlisted').length,
-        rejected: applications.filter(a => a.status === 'Rejected').length,
-    };
-
-    const handleViewProfile = (app: any) => {
-        // Map application data to JobSeeker format
-        const jobSeeker: JobSeeker = {
-            id: app.id,
-            name: app.candidateName,
-            title: app.position,
-            experience: app.experience,
-            skills: ['React Native', 'TypeScript', 'Node.js'], // Mock skills
-            location: 'Bangalore, India', // Mock location
-            availability: 'Available',
-            rating: app.rating,
-            bio: `Experienced ${app.position} with ${app.experience} of experience.`,
-            email: 'candidate@example.com',
-            phone: '+91 98765 43210',
-            expectedSalary: '₹12-15 LPA',
-            education: 'B.Tech in Computer Science',
-            certifications: ['AWS Certified Developer'],
-        };
-        onJobSeekerSelect(jobSeeker);
-        onNavigate('job-seeker-details');
-    };
-
-    const handleUpdateStatus = (appId: string, currentStatus: string) => {
-        Alert.alert(
-            'Update Application Status',
-            'Choose a new status for this application:',
-            [
-                { text: 'Cancel', style: 'cancel' },
-                { text: 'Shortlist', onPress: () => console.log(`Shortlist ${appId}`) },
-                { text: 'Reject', style: 'destructive', onPress: () => console.log(`Reject ${appId}`) },
-            ]
-        );
+        pending: applications.filter(a => a.status === 'pending').length,
+        reviewed: applications.filter(a => a.status === 'reviewed').length,
+        shortlisted: applications.filter(a => a.status === 'shortlisted').length,
+        rejected: applications.filter(a => a.status === 'rejected').length,
     };
 
     return (

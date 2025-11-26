@@ -1,135 +1,255 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { supabase } from '../utils/supabase';
+import { Session } from '@supabase/supabase-js';
 
-interface User {
+// Define User interface matching the 'profiles' table
+export interface User {
   id: string;
+  email?: string;
   name: string;
   phone?: string;
-  email?: string;
-  role?: string;
-  panVerified?: boolean;
-  verificationStatus?: 'pending' | 'approved' | 'rejected';
-  appliedJobs?: string[];
-  profileImage?: string;
+  role?: 'job-seeker' | 'company' | 'service-provider' | 'admin';
+  avatar_url?: string;
   bio?: string;
   location?: string;
-  skills?: string[];
-  experience?: {
-    id: string;
-    company: string;
-    role: string;
-    startDate: string;
-    endDate?: string;
-    current?: boolean;
-    description: string;
-  }[];
-  education?: {
-    id: string;
-    institution: string;
-    degree: string;
-    field: string;
-    startYear: string;
-    endYear?: string;
-    current?: boolean;
-  }[];
-  certifications?: {
-    id: string;
-    name: string;
-    issuer: string;
-    year: string;
-  }[];
-  // Company-specific fields
-  companyLogo?: string;
-  industry?: string;
-  companySize?: string;
-  website?: string;
-  companyDescription?: string;
+  is_active?: boolean;
 
-  // Service Provider specific fields
-  serviceCategory?: string;
-  experienceYears?: number;
-  hourlyRate?: number;
-  providerBio?: string;
+  // Job Seeker Specifics
+  resume_url?: string;
+  portfolio_url?: string;
+  skills?: string[];
+  experience?: any[]; // JSONB
+  education?: any[]; // JSONB
+  certifications?: any[]; // JSONB
+  languages?: string[];
+  expected_salary?: string;
+  gender?: string;
+  date_of_birth?: string;
+
+  // Company Specifics
+  company_name?: string;
+  company_type?: string;
+  industry?: string;
+  company_size?: string;
+  website?: string;
+  gst_number?: string;
+  pan_number?: string;
+  is_verified?: boolean;
+  companyDescription?: string; // Mapped to bio or separate field if needed
+  companyLogo?: string; // Mapped to avatar_url
+  subscription_tier?: 'free' | 'premium';
+  subscription_expiry?: string;
+
+  // Service Provider Specifics
+  service_radius?: number;
   availability?: string;
+  hourly_rate?: number;
+  serviceCategory?: string; // Mapped to industry or sub_category
+  is_online?: boolean;
   rating?: number;
+  wallet_balance?: number;
+
+  // App State
+  panVerified?: boolean; // Mapped to is_verified
+  verificationStatus?: 'pending' | 'approved' | 'rejected';
+  appliedJobs?: string[]; // Fetched separately usually, but keeping for compatibility
+  profileImage?: string; // Mapped to avatar_url
+
+  // UI-only fields for mapping
+  providerBio?: string;
+  hourlyRate?: number;
+  experienceYears?: number;
   reviews?: number;
+  panNumber?: string;
 }
 
 interface AuthContextType {
   user: User | null;
-  setUser: (user: User | null) => void;
+  session: Session | null;
   isAuthenticated: boolean;
   loading: boolean;
-  login: (userData: User) => Promise<void>;
-  logout: () => Promise<void>;
+  signIn: (email: string, password: string) => Promise<{ error: any }>;
+  signUp: (email: string, password: string, name: string, role: string) => Promise<{ error: any }>;
+  signOut: () => Promise<void>;
+  updateProfile: (updates: Partial<User>) => Promise<{ error: any }>;
   applyForJob: (jobId: string) => Promise<void>;
-  updateProfileImage: (imageUri: string) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
+  const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    loadUser();
+    // 1. Get initial session
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      setSession(session);
+      if (session?.user) {
+        fetchProfile(session.user.id);
+      } else {
+        setLoading(false);
+      }
+    });
+
+    // 2. Listen for auth changes
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      setSession(session);
+      if (session?.user) {
+        fetchProfile(session.user.id);
+      } else {
+        setUser(null);
+        setLoading(false);
+      }
+    });
+
+    return () => subscription.unsubscribe();
   }, []);
 
-  const loadUser = async () => {
+  const fetchProfile = async (userId: string) => {
     try {
-      const userData = await AsyncStorage.getItem('user');
-      if (userData) {
-        setUser(JSON.parse(userData));
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('id', userId)
+        .single();
+
+      if (error) {
+        console.error('Error fetching profile:', error);
+      } else if (data) {
+        const mappedUser: User = {
+          ...data,
+          companyLogo: data.avatar_url,
+          profileImage: data.avatar_url,
+          companyDescription: data.bio,
+          panVerified: data.is_verified,
+          verificationStatus: data.is_verified ? 'approved' : 'pending',
+        };
+        setUser(mappedUser);
       }
-    } catch (error) {
-      console.error('Error loading user:', error);
+    } catch (err) {
+      console.error('Unexpected error fetching profile:', err);
     } finally {
       setLoading(false);
     }
   };
 
-  const login = async (userData: User) => {
-    try {
-      const updatedUser = { ...userData, appliedJobs: userData.appliedJobs || [] };
-      await AsyncStorage.setItem('user', JSON.stringify(updatedUser));
-      setUser(updatedUser);
-    } catch (error) {
-      console.error('Error saving user:', error);
-    }
+  const signIn = async (email: string, password: string) => {
+    setLoading(true);
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email,
+      password,
+    });
+    if (error) setLoading(false);
+    return { data, error };
   };
 
-  const logout = async () => {
+  const signUp = async (email: string, password: string, name: string, role: string) => {
+    setLoading(true);
+    const { data, error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: {
+        data: {
+          name,
+          role,
+        },
+      },
+    });
+    if (error) setLoading(false);
+    return { data, error };
+  };
+
+  const signOut = async () => {
+    await supabase.auth.signOut();
+    setUser(null);
+    setSession(null);
+  };
+
+  const updateProfile = async (updates: Partial<User>) => {
+    if (!user || !session?.user) return { error: 'No user logged in' };
+
     try {
-      await AsyncStorage.removeItem('user');
-      setUser(null);
+      console.log('Updating profile with:', updates); // Debug log
+
+      // Map UI fields back to DB fields
+      const dbUpdates: any = {
+        ...updates,
+        updated_at: new Date().toISOString(),
+      };
+
+      // Handle specific mappings
+      if (updates.companyLogo) dbUpdates.avatar_url = updates.companyLogo;
+      if (updates.companyDescription) dbUpdates.bio = updates.companyDescription;
+      if (updates.panVerified !== undefined) dbUpdates.is_verified = updates.panVerified;
+      if (updates.panNumber) dbUpdates.pan_number = updates.panNumber;
+
+      // Service Provider Mappings
+      if (updates.profileImage) dbUpdates.avatar_url = updates.profileImage;
+      if (updates.providerBio) dbUpdates.bio = updates.providerBio;
+      if (updates.hourlyRate) dbUpdates.hourly_rate = updates.hourlyRate;
+      if (updates.serviceCategory) dbUpdates.skills = [updates.serviceCategory];
+
+      // Remove UI-only fields that don't exist in DB
+      delete dbUpdates.panVerified;
+      delete dbUpdates.verificationStatus;
+      delete dbUpdates.companyLogo;
+      delete dbUpdates.companyDescription;
+      delete dbUpdates.appliedJobs;
+      delete dbUpdates.profileImage; // Remove profileImage as it's mapped to avatar_url
+
+      // Remove Service Provider UI fields
+      delete dbUpdates.providerBio;
+      delete dbUpdates.hourlyRate;
+      delete dbUpdates.serviceCategory;
+      delete dbUpdates.experienceYears;
+      delete dbUpdates.reviews;
+
+      console.log('DB Updates:', dbUpdates); // Debug log
+
+      const { error } = await supabase
+        .from('profiles')
+        .update(dbUpdates)
+        .eq('id', session.user.id);
+
+      if (error) {
+        console.error('Supabase update error:', error); // Debug log
+        throw error;
+      }
+
+      // Refresh profile
+      await fetchProfile(session.user.id);
+      return { error: null };
     } catch (error) {
-      console.error('Error logging out:', error);
+      console.error('Error updating profile:', error);
+      return { error };
     }
   };
 
   const applyForJob = async (jobId: string) => {
-    if (!user) return;
+    if (!user || !session?.user) return;
     try {
-      const currentApplied = user.appliedJobs || [];
-      if (currentApplied.includes(jobId)) return;
+      const { error } = await supabase
+        .from('applications')
+        .insert({
+          job_id: jobId,
+          applicant_id: session.user.id,
+          status: 'pending'
+        });
 
-      const updatedUser = { ...user, appliedJobs: [...currentApplied, jobId] };
-      await AsyncStorage.setItem('user', JSON.stringify(updatedUser));
-      setUser(updatedUser);
+      if (error) {
+        // Check for duplicate application error
+        if (error.code === '23505') {
+          console.log('Already applied');
+        } else {
+          throw error;
+        }
+      }
+
+      // Optionally refresh user or fetch applications list
     } catch (error) {
       console.error('Error applying for job:', error);
-    }
-  };
-
-  const updateProfileImage = async (imageUri: string) => {
-    if (!user) return;
-    try {
-      const updatedUser = { ...user, profileImage: imageUri };
-      await AsyncStorage.setItem('user', JSON.stringify(updatedUser));
-      setUser(updatedUser);
-    } catch (error) {
-      console.error('Error updating profile image:', error);
     }
   };
 
@@ -137,13 +257,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     <AuthContext.Provider
       value={{
         user,
-        setUser,
-        isAuthenticated: !!user,
+        session,
+        isAuthenticated: !!session,
         loading,
-        login,
-        logout,
+        signIn,
+        signUp,
+        signOut,
+        updateProfile,
         applyForJob,
-        updateProfileImage,
       }}
     >
       {children}

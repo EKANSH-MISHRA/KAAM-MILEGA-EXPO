@@ -9,7 +9,7 @@ interface EditProfileScreenProps {
 }
 
 export default function EditProfileScreen({ onBack }: EditProfileScreenProps) {
-    const { user, login } = useAuth();
+    const { user, updateProfile } = useAuth();
 
     // Basic Info
     const [name, setName] = useState(user?.name || '');
@@ -66,7 +66,6 @@ export default function EditProfileScreen({ onBack }: EditProfileScreenProps) {
 
         try {
             const updatedUser = {
-                ...user!,
                 name,
                 email,
                 phone,
@@ -77,7 +76,9 @@ export default function EditProfileScreen({ onBack }: EditProfileScreenProps) {
                 education,
                 certifications
             };
-            await login(updatedUser);
+            const { error } = await updateProfile(updatedUser);
+            if (error) throw error;
+
             Alert.alert('Success', 'Profile updated successfully!', [
                 { text: 'OK', onPress: onBack },
             ]);

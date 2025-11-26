@@ -5,6 +5,7 @@ import Animated, { FadeIn } from 'react-native-reanimated';
 import { Share } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import Toast from 'react-native-toast-message';
+import { useAuth } from '../context/AuthContext';
 
 interface Job {
   id: string;
@@ -89,7 +90,10 @@ export default function JobDetailsScreen({ job, userRole, onBack }: JobDetailsSc
     }
   };
 
-  const handleApply = () => {
+  const { applyForJob } = useAuth();
+
+  const handleApply = async () => {
+    await applyForJob(job.id);
     Toast.show({
       type: 'success',
       text1: 'Application submitted successfully!',
@@ -240,9 +244,8 @@ export default function JobDetailsScreen({ job, userRole, onBack }: JobDetailsSc
                     className={`mb-4 ${message.isBot ? 'items-start' : 'items-end'}`}
                   >
                     <View
-                      className={`max-w-[75%] rounded-2xl p-3 ${
-                        message.isBot ? 'bg-[#0A0F1C]' : 'bg-[#007BFF]'
-                      }`}
+                      className={`max-w-[75%] rounded-2xl p-3 ${message.isBot ? 'bg-[#0A0F1C]' : 'bg-[#007BFF]'
+                        }`}
                     >
                       <Text
                         className={message.isBot ? 'text-white' : 'text-white'}
